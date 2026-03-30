@@ -1660,13 +1660,14 @@ impl proto::Peer for Peer {
         // header
         if let Some(authority) = pseudo.authority {
             let maybe_authority = uri::Authority::from_maybe_shared(authority.clone().into_inner());
-            parts.authority = Some(maybe_authority.or_else(|why| {
-                malformed!(
-                    "malformed headers: malformed authority ({:?}): {}",
-                    authority,
-                    why,
-                )
-            })?);
+            // Relax authority validation for Unix domain socket interop.
+            // Some gRPC clients (e.g. grpc-swift NIO) send the socket path as
+            // the :authority pseudo-header, which is not a valid HTTP authority.
+            // Fall back to "localhost" instead of rejecting with PROTOCOL_ERROR.
+            // See: https://github.com/hyperium/h2/pull/487
+            parts.authority = Some(maybe_authority.unwrap_or_else(|_| {
+                uri::Authority::from_static("localhost")
+            }));
         }
 
         // A :scheme is required, except CONNECT.
